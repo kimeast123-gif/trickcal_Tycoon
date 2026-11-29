@@ -3118,7 +3118,9 @@
       fac_security:    { left: 47.682, top: 49.474, width: 19.869, height: 28.564, z: 7, hideWhenLv0: true,
                          lot: [[666, 512], [803, 440], [915, 508], [785, 571]] }
     };
-    const FACILITY_LOT_PATCH_COLOR = '#9d9eac';
+    // 2.0.2: 도로색 단색 패치는 실제 도로와 색·각도가 어긋나 대각선 이음매가 보였음 → 배경 잔디 블록과 같은 '연석+잔디' 스타일로 교체
+    const FACILITY_LOT_PATCH_CURB = '#ecf0e4';
+    const FACILITY_LOT_PATCH_GRASS = '#a8de4a';
 
     // 시설이 설치된 부지의 파란 격자(빈 부지 표시)가 스프라이트 가장자리로 비쳐 보이지 않도록 도로색 바닥 패치를 깔아 줌
     function ensureFacilityLotPatchLayer(layer) {
@@ -3136,17 +3138,21 @@
         if (!lot) return;
         const cx = lot.reduce((a, p) => a + p[0], 0) / lot.length;
         const cy = lot.reduce((a, p) => a + p[1], 0) / lot.length;
-        const pts = lot.map(p => `${(cx + (p[0] - cx) * 1.06).toFixed(1)},${(cy + (p[1] - cy) * 1.06).toFixed(1)}`).join(' ');
-        const poly = document.createElementNS(NS, 'polygon');
-        poly.id = `mapFacLotPatch_${fid}`;
-        poly.setAttribute('points', pts);
-        poly.setAttribute('fill', FACILITY_LOT_PATCH_COLOR);
-        poly.setAttribute('stroke', FACILITY_LOT_PATCH_COLOR);
-        poly.setAttribute('stroke-width', '8');
-        poly.setAttribute('stroke-linejoin', 'round');
-        poly.style.opacity = '0';
-        poly.style.transition = 'opacity 300ms';
-        svg.appendChild(poly);
+        const ptsAt = k => lot.map(p => `${(cx + (p[0] - cx) * k).toFixed(1)},${(cy + (p[1] - cy) * k).toFixed(1)}`).join(' ');
+        const g = document.createElementNS(NS, 'g');
+        g.id = `mapFacLotPatch_${fid}`;
+        g.style.opacity = '0';
+        g.style.transition = 'opacity 300ms';
+        [[1.04, FACILITY_LOT_PATCH_CURB], [1.01, FACILITY_LOT_PATCH_GRASS]].forEach(([k, color]) => {
+          const poly = document.createElementNS(NS, 'polygon');
+          poly.setAttribute('points', ptsAt(k));
+          poly.setAttribute('fill', color);
+          poly.setAttribute('stroke', color);
+          poly.setAttribute('stroke-width', '4');
+          poly.setAttribute('stroke-linejoin', 'round');
+          g.appendChild(poly);
+        });
+        svg.appendChild(g);
       });
       layer.insertBefore(svg, layer.firstChild);
       return svg;
