@@ -3100,20 +3100,63 @@
       }
     };
 
+    // 2.0.1 정합 보정: 배경(1376x768) 3단계 공통 '파란 빈 부지' 5곳의 실측 꼭짓점(L/T/R/B, 스테이지 px)에
+    // 각 시설 스프라이트의 바닥 다이아몬드(좌·우 꼭짓점 폭, 하단 꼭짓점)를 맞춘 배치값.
+    // - 가로 배율은 부지 폭 기준 등비율, 세로는 최대 ±5% 이내 보정 → 기울기(대각선) 전단 왜곡 없음
+    // - Lv.1~3 에셋이 동일 캔버스이므로 같은 박스를 공유 → 승급 시 위치 튐 없음
+    // - z는 부지 하단(B.y) 깊이 순(뒤→앞): office(285) < parking(302) < residential(376) < arcade(507) < security(571)
     const FACILITY_MAP_BOXES = {
-      fac_office:      { left: 57.85, top: 0.00,  width: 27.33, height: 42.19, z: 2, hideWhenLv0: true },
-      fac_parking:     { left: 25.15, top: 3.26,  width: 26.89, height: 39.45, z: 3, hideWhenLv0: true },
-      deco_hall:       { left: 40.70, top: 15.62, width: 29.43, height: 39.71, z: 4, hideWhenLv0: false },
-      fac_residential: { left: 73.84, top: 5.86,  width: 26.16, height: 46.48, z: 5, hideWhenLv0: true },
-      fac_arcade:      { left: 17.59, top: 28.65, width: 34.30, height: 40.62, z: 6, hideWhenLv0: true },
-      fac_security:    { left: 46.95, top: 47.14, width: 21.51, height: 32.55, z: 7, hideWhenLv0: true }
+      fac_office:      { left: 58.631, top: 4.315,  width: 25.833, height: 37.890, z: 2, hideWhenLv0: true,
+                         lot: [[856, 209], [978, 150], [1113, 215], [994, 285]] },
+      fac_parking:     { left: 26.408, top: 6.523,  width: 25.054, height: 34.922, z: 3, hideWhenLv0: true,
+                         lot: [[388, 228], [531, 162], [663, 235], [527, 302]] },
+      deco_hall:       { left: 40.70,  top: 15.62,  width: 29.43,  height: 39.71,  z: 4, hideWhenLv0: false },
+      fac_residential: { left: 74.761, top: 8.475,  width: 25.602, height: 43.213, z: 5, hideWhenLv0: true,
+                         lot: [[1055, 315], [1242, 221], [1372, 293], [1190, 376]] },
+      fac_arcade:      { left: 19.161, top: 31.204, width: 31.657, height: 36.193, z: 6, hideWhenLv0: true,
+                         lot: [[294, 436], [530, 323], [676, 392], [447, 507]] },
+      fac_security:    { left: 47.682, top: 49.474, width: 19.869, height: 28.564, z: 7, hideWhenLv0: true,
+                         lot: [[666, 512], [803, 440], [915, 508], [785, 571]] }
     };
+    const FACILITY_LOT_PATCH_COLOR = '#9d9eac';
+
+    // 시설이 설치된 부지의 파란 격자(빈 부지 표시)가 스프라이트 가장자리로 비쳐 보이지 않도록 도로색 바닥 패치를 깔아 줌
+    function ensureFacilityLotPatchLayer(layer) {
+      let svg = document.getElementById('cityFacilityLotPatches');
+      if (svg) return svg;
+      const NS = 'http://www.w3.org/2000/svg';
+      svg = document.createElementNS(NS, 'svg');
+      svg.id = 'cityFacilityLotPatches';
+      svg.setAttribute('viewBox', `0 0 ${STAGE_W} ${STAGE_H}`);
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.setAttribute('class', 'absolute inset-0 w-full h-full pointer-events-none');
+      svg.style.zIndex = '1';
+      Object.keys(FACILITY_MAP_BOXES).forEach(fid => {
+        const lot = FACILITY_MAP_BOXES[fid].lot;
+        if (!lot) return;
+        const cx = lot.reduce((a, p) => a + p[0], 0) / lot.length;
+        const cy = lot.reduce((a, p) => a + p[1], 0) / lot.length;
+        const pts = lot.map(p => `${(cx + (p[0] - cx) * 1.06).toFixed(1)},${(cy + (p[1] - cy) * 1.06).toFixed(1)}`).join(' ');
+        const poly = document.createElementNS(NS, 'polygon');
+        poly.id = `mapFacLotPatch_${fid}`;
+        poly.setAttribute('points', pts);
+        poly.setAttribute('fill', FACILITY_LOT_PATCH_COLOR);
+        poly.setAttribute('stroke', FACILITY_LOT_PATCH_COLOR);
+        poly.setAttribute('stroke-width', '8');
+        poly.setAttribute('stroke-linejoin', 'round');
+        poly.style.opacity = '0';
+        poly.style.transition = 'opacity 300ms';
+        svg.appendChild(poly);
+      });
+      layer.insertBefore(svg, layer.firstChild);
+      return svg;
+    }
 
     function updateCityFacilitySpritesOnMap() {
       const layer = document.getElementById('cityFacilitiesLayer');
       if (!layer) return;
       const visCityStage = getVisualCityStage();
-      const cityLv = GameState.cityLevel || visCityStage || 1;
+      ensureFacilityLotPatchLayer(layer);
 
       Object.keys(FACILITY_MAP_BOXES).forEach(fid => {
         const box = FACILITY_MAP_BOXES[fid];
@@ -3121,30 +3164,48 @@
         if (!el) {
           el = document.createElement('img');
           el.id = `mapFacSprite_${fid}`;
-          el.alt = fid;
+          el.alt = '';
+          el.decoding = 'async';
+          el.draggable = false;
           el.className = 'absolute object-fill select-none pointer-events-none transition-opacity duration-300';
-          el.style.left = `${box.left}%`;
-          el.style.top = `${box.top}%`;
-          el.style.width = `${box.width}%`;
-          el.style.height = `${box.height}%`;
           el.style.zIndex = String(box.z);
+          el.style.opacity = '0';
           layer.appendChild(el);
         }
+        // 저장된 구버전 DOM/스타일이 남아 있어도 항상 최신 정합 박스를 강제 적용
+        el.style.left = `${box.left}%`;
+        el.style.top = `${box.top}%`;
+        el.style.width = `${box.width}%`;
+        el.style.height = `${box.height}%`;
+        el.style.maxWidth = 'none';
+
+        const patch = document.getElementById(`mapFacLotPatch_${fid}`);
         const explicitHallLv = Number(GameState?.facilityLevels?.deco_hall);
         const rawLv = fid === 'deco_hall'
           ? (explicitHallLv > 0 ? explicitHallLv : visCityStage)
           : getFacilityLevel(fid);
+        // 중앙 시청은 배경(1~3단계)에 이미 그려져 있으므로 오버레이를 그리지 않음 (이중 시청 방지)
         if (fid === 'deco_hall' || (rawLv <= 0 && box.hideWhenLv0) || (rawLv === 1 && box.hideWhenLv1)) {
           el.style.opacity = '0';
+          el.style.visibility = 'hidden';
+          if (patch) patch.style.opacity = '0';
           return;
         }
         const displayLv = Math.max(1, Math.min(3, rawLv || 1));
         const targetSrc = FACILITY_MAP_OVERLAY_ASSETS[fid] && FACILITY_MAP_OVERLAY_ASSETS[fid][displayLv];
-        if (targetSrc && el.getAttribute('data-lv') !== String(displayLv)) {
+        if (!targetSrc) {
+          el.style.opacity = '0';
+          el.style.visibility = 'hidden';
+          if (patch) patch.style.opacity = '0';
+          return;
+        }
+        if (el.getAttribute('data-lv') !== String(displayLv)) {
           el.src = targetSrc;
           el.setAttribute('data-lv', String(displayLv));
         }
+        el.style.visibility = 'visible';
         el.style.opacity = '1';
+        if (patch) patch.style.opacity = '1';
       });
     }
 
